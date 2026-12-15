@@ -175,7 +175,20 @@ def ws_logger() -> logging.Logger:
     return log
 
 
+LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
+
+
+def require_loopback(host):
+    """The app protocol has no authentication: only a loopback listener is safe."""
+    if str(host).strip().lower() not in LOOPBACK_HOSTS:
+        raise ValueError(
+            f"refusing to listen on {host!r}: the app protocol has no authentication, "
+            "so serve only accepts a loopback host (127.0.0.1, ::1 or localhost)"
+        )
+
+
 async def serve(host, port, cfg):
+    require_loopback(host)
     hub = Hub(cfg)
     path = socket_path(port)
     async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()):

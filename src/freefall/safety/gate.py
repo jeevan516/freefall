@@ -117,9 +117,25 @@ _REMOTE_SCRIPT = (
     rf"{_FETCH}(?:(?!{_FETCH})[^\r\n])*?(?:{_PIPE}|>\()\s*{_TARGET}"
     rf"|{_STARTER}{_BETWEEN}{_OPEN}[^)`]*?{_FETCH}"
 )
+# Fetch-then-run without a shell, and bulk deletes the rm rule does not see:
+# - a download piped into an interpreter that reads the program from stdin
+#   (`curl x | python -`, `| perl`, `| node -`; `| python -m json.tool` is fine);
+# - certutil -urlcache, mshta http, bitsadmin /transfer: Windows downloaders;
+# - powershell or pwsh with iwr, Invoke-WebRequest, irm or Invoke-RestMethod;
+# - `find ... -delete` and `git clean` with -f, -d and -x together.
+_INTERPRETER = r"(?:[\w./-]*/)?(?:python[\d.]*|perl|ruby|node)(?:\.exe)?"
+_FETCH_AND_RUN = (
+    rf"{_FETCH}(?:(?!{_FETCH})[^\r\n])*?{_PIPE}\s*{_INTERPRETER}(?=\s+-(?:\s|$)|\s*(?:$|[;&|)]))"
+    r"|\bcertutil(?:\.exe)?\b[^\r\n]*?-urlcache"
+    r"|\b(?:powershell|pwsh)(?:\.exe)?\b[^\r\n]*?\b(?:iwr|invoke-webrequest|irm|invoke-restmethod)\b"
+    r"|\bmshta(?:\.exe)?\s+['\"]?https?:"
+    r"|\bbitsadmin(?:\.exe)?\b[^\r\n]*?/transfer\b"
+    r"|\bfind\b[^\r\n;|&]*\s-delete\b"
+    r"|\bgit\s+clean\s+(?:-\S+\s+)*?-(?=[a-z]*x)(?=[a-z]*d)(?=[a-z]*f)[a-z]+"
+)
 DENY_TEXT = re.compile(
     r"(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|"
-    rf"{_REMOTE_SCRIPT}|\bdiskutil\s+erase|csrutil\s+disable)",
+    rf"{_REMOTE_SCRIPT}|{_FETCH_AND_RUN}|\bdiskutil\s+erase|csrutil\s+disable)",
     re.I | re.M,
 )
 # Match command positions (including shell wrappers and pipelines) instead
@@ -627,6 +643,11 @@ class SafetyGate:
                 backend = f"{backend} (decider returned {problem})"
             ms = (time.perf_counter() - t0) * 1000
             return score, ms, backend
+        if answers is None and self.live:
+            # Live, the keyword heuristic is not a safe stand-in for a decider
+            # that is missing, timed out or failed: no score, so the gate asks.
+            ms = (time.perf_counter() - t0) * 1000
+            return None, ms, backend or "no decider"
         if answers is None:
             # The keyword heuristic cannot see the screen. With an element it
             # knows what is pressed or typed into (button "Send"), so the

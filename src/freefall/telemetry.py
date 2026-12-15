@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import uuid
 from codecs import BOM_UTF8
@@ -17,6 +18,19 @@ from pathlib import Path
 from typing import Any
 
 from .clock import SessionClock
+
+DEFAULT_RUNS_DIR = "runs"
+
+
+def resolve_runs_dir(runs_dir: str | Path) -> Path:
+    """On Windows the default relative `runs` becomes %LOCALAPPDATA%\\freefall\\runs,
+    so logs do not land in whatever folder freefall was started from. An
+    explicit value is kept. The POSIX 0700/0600 modes do nothing on Windows;
+    the profile folder's own ACLs are what keep the logs private."""
+    local = os.environ.get("LOCALAPPDATA")
+    if sys.platform == "win32" and local and str(runs_dir) == DEFAULT_RUNS_DIR:
+        return Path(local) / "freefall" / "runs"
+    return Path(runs_dir)
 
 
 class Telemetry:
@@ -27,7 +41,7 @@ class Telemetry:
         self.path: Path | None = None
         self._fh = None
         if enabled:
-            d = Path(runs_dir)
+            d = resolve_runs_dir(runs_dir)
             # Typed text lands here: a new runs dir and every log are owner-only.
             # An existing dir keeps the mode its owner gave it.
             d.mkdir(mode=0o700, parents=True, exist_ok=True)

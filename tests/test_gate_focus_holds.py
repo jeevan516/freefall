@@ -122,11 +122,13 @@ def test_return_in_a_compose_box_asks_in_a_send_task_when_the_decider_fails(monk
         task="send Bob the report in Slack",
         decider_fails=True,
     )
-    assert asked == ["press return"] and "press return" not in ran
-    assert 'type #1 "Here is the report"' in ran
+    # Live, a failed decider means every risk-checked line asks, typing
+    # included; the refusal stops the task before Return.
+    assert len(asked) == 1 and asked[0].startswith("type #1")
+    assert ran == [] or "press return" not in ran
 
 
-def test_return_in_a_search_field_runs_in_a_neutral_task_when_the_decider_fails(monkeypatch):
+def test_return_in_a_search_field_asks_in_a_neutral_task_when_the_decider_fails_live(monkeypatch):
     ran, asked, _ = run(
         monkeypatch,
         [SEARCH],
@@ -134,7 +136,8 @@ def test_return_in_a_search_field_runs_in_a_neutral_task_when_the_decider_fails(
         task="search for Jev",
         decider_fails=True,
     )
-    assert asked == [] and "press return" in ran
+    # Live, a failed decider is not replaced by the offline check: it asks.
+    assert asked == ["press return"] and "press return" not in ran
 
 
 # ----------------------------------------------- N2: holding keys
